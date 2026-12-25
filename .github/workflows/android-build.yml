@@ -42,14 +42,136 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK & Required Components
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # 1. Detect pre-installed Android SDK on GitHub-hosted Ubuntu runners (or create user-owned SDK dir)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "${SDK_ROOT}" ]; then
+            SDK_ROOT="${HOME}/android-sdk"
+            mkdir -p "${SDK_ROOT}"
+          elif [ ! -w "${SDK_ROOT}" ]; then
+            if command -v sudo >/dev/null 2>&1; then
+              echo "Granting runner user write permissions on ${SDK_ROOT}..."
+              sudo chown -R "$(id -u):$(id -g)" "${SDK_ROOT}" || true
+            fi
+            if [ ! -w "${SDK_ROOT}" ]; then
+              echo "Fallback to user-writable Android SDK directory at ${HOME}/android-sdk"
+              SDK_ROOT="${HOME}/android-sdk"
+              mkdir -p "${SDK_ROOT}"
+            fi
+          fi
+
+          # 2. Locate or bootstrap Android SDK command-line tools (sdkmanager)
+          SDKMANAGER=""
+          for candidate in \
+            "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
+            "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager
+          do
+            if [ -x "${candidate}" ]; then
+              SDKMANAGER="${candidate}"
+              break
+            fi
+          done
+
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "sdkmanager not found in ${SDK_ROOT}; installing Android command-line tools..."
+            TMP_ZIP="${RUNNER_TEMP:-/tmp}/cmdline-tools.zip"
+            CMDLINE_URL=$(
+              curl -fsSL "https://dl.google.com/android/repository/repository2-1.xml" \
+                | grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' \
+                | head -n1 || true
+            )
+            if [ -n "${CMDLINE_URL}" ]; then
+              DOWNLOAD_URL="https://dl.google.com/android/repository/${CMDLINE_URL}"
+            else
+              DOWNLOAD_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            fi
+            echo "Downloading ${DOWNLOAD_URL}"
+            curl -fL --retry 3 --retry-delay 5 "${DOWNLOAD_URL}" -o "${TMP_ZIP}"
+            mkdir -p "${SDK_ROOT}/cmdline-tools"
+            TMP_EXTRACT="${RUNNER_TEMP:-/tmp}/cmdline-tools-extract"
+            rm -rf "${TMP_EXTRACT}"
+            unzip -q -o "${TMP_ZIP}" -d "${TMP_EXTRACT}"
+            rm -rf "${SDK_ROOT}/cmdline-tools/latest"
+            mv "${TMP_EXTRACT}/cmdline-tools" "${SDK_ROOT}/cmdline-tools/latest"
+            rm -rf "${TMP_ZIP}" "${TMP_EXTRACT}"
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "${SDKMANAGER}"
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --version
+
+          # 3. Export ANDROID_HOME, ANDROID_SDK_ROOT, and SDK binaries for all subsequent steps
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+
+          # 4. Accept Android SDK licenses safely (avoid SIGPIPE exit 141 from `yes` under pipefail)
+          set +o pipefail
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null
+          set -o pipefail
+
+          if [ ! -f "${SDK_ROOT}/licenses/android-sdk-license" ]; then
+            echo "::error::Android SDK licenses were not accepted under ${SDK_ROOT}/licenses."
+            exit 1
+          fi
+
+          # 5. Install exact SDK components required by GKC PARIWAR (compileSdk 36.1, targetSdk 36)
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install \
+            "platform-tools" \
+            "platforms;android-36.1" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Set up Gradle with dependency caching
         uses: gradle/actions/setup-gradle@v4
 
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
+
+      - name: Diagnostic Checks (JDK, Android SDK, Gradle, Project Structure)
+        run: |
+          set -euo pipefail
+          echo "=== Java & Environment ==="
+          java -version
+          javac -version
+          echo "JAVA_HOME=${JAVA_HOME:-unset}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+
+          echo "=== Android SDK Verification ==="
+          which sdkmanager
+          sdkmanager --sdk_root="${ANDROID_HOME}" --version
+          echo "--- Installed Platforms ---"
+          ls -la "${ANDROID_HOME}/platforms"
+          echo "--- Installed Build Tools ---"
+          ls -la "${ANDROID_HOME}/build-tools"
+          echo "--- Platform Tools ---"
+          "${ANDROID_HOME}/platform-tools/adb" --version
+          echo "--- Accepted Licenses ---"
+          ls -la "${ANDROID_HOME}/licenses"
+
+          echo "=== Gradle Wrapper & Project Structure ==="
+          ./gradlew --version
+          for f in \
+            settings.gradle.kts \
+            build.gradle.kts \
+            app/build.gradle.kts \
+            gradle/libs.versions.toml \
+            gradle/wrapper/gradle-wrapper.properties \
+            app/src/main/AndroidManifest.xml
+          do
+            if [ ! -f "${f}" ]; then
+              echo "::error::Required project file missing: ${f}"
+              exit 1
+            fi
+            echo "Found: ${f}"
+          done
 
       - name: Read app metadata
         id: meta
