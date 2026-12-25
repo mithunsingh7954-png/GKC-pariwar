@@ -34,10 +34,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -47,24 +47,32 @@ jobs:
         run: |
           set -euo pipefail
 
+          is_writable_sdk() {
+            local dir="$1"
+            [ -d "${dir}" ] && [ -w "${dir}" ] && touch "${dir}/.ci_write_test" 2>/dev/null && rm -f "${dir}/.ci_write_test"
+          }
+
           # 1. Detect pre-installed Android SDK on GitHub-hosted Ubuntu runners (or create user-owned SDK dir)
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           if [ ! -d "${SDK_ROOT}" ]; then
             SDK_ROOT="${HOME}/android-sdk"
             mkdir -p "${SDK_ROOT}"
-          elif [ ! -w "${SDK_ROOT}" ]; then
+          elif ! is_writable_sdk "${SDK_ROOT}" || { [ -d "${SDK_ROOT}/licenses" ] && [ ! -w "${SDK_ROOT}/licenses" ]; }; then
             if command -v sudo >/dev/null 2>&1; then
               echo "Granting runner user write permissions on ${SDK_ROOT}..."
               sudo chown -R "$(id -u):$(id -g)" "${SDK_ROOT}" || true
             fi
-            if [ ! -w "${SDK_ROOT}" ]; then
+            if ! is_writable_sdk "${SDK_ROOT}"; then
               echo "Fallback to user-writable Android SDK directory at ${HOME}/android-sdk"
               SDK_ROOT="${HOME}/android-sdk"
               mkdir -p "${SDK_ROOT}"
             fi
           fi
 
-          # 2. Locate or bootstrap Android SDK command-line tools (sdkmanager)
+          mkdir -p "${SDK_ROOT}/licenses" "${HOME}/.android"
+          touch "${SDK_ROOT}/repositories.cfg" "${HOME}/.android/repositories.cfg"
+
+          # 2. Locate pre-installed Android SDK command-line tools (sdkmanager) without failing chmod on root-owned files
           SDKMANAGER=""
           for candidate in \
             "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
@@ -76,18 +84,24 @@ jobs:
             fi
           done
 
+          if [ -n "${SDKMANAGER}" ]; then
+            echo "Found pre-installed sdkmanager: ${SDKMANAGER}"
+            if ! "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --version; then
+              echo "::warning::Pre-installed sdkmanager failed version check; reinstalling command-line tools..."
+              SDKMANAGER=""
+            fi
+          fi
+
           if [ -z "${SDKMANAGER}" ]; then
-            echo "sdkmanager not found in ${SDK_ROOT}; installing Android command-line tools..."
+            echo "Installing Android command-line tools into ${SDK_ROOT}/cmdline-tools/latest..."
             TMP_ZIP="${RUNNER_TEMP:-/tmp}/cmdline-tools.zip"
-            CMDLINE_URL=$(
-              curl -fsSL "https://dl.google.com/android/repository/repository2-1.xml" \
-                | grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' \
-                | head -n1 || true
+            CMDLINE_ZIP=$(
+              curl -fsSL "https://dl.google.com/android/repository/repository2-3.xml" | python3 -c "import sys, xml.etree.ElementTree as ET; root = ET.fromstring(sys.stdin.read()); print(next((u.text for pkg in root.findall('remotePackage') if pkg.attrib.get('path') == 'cmdline-tools;latest' for ar in pkg.findall('./archives/archive') if (hl := ar.find('host-os')) is not None and hl.text == 'linux' and (u := ar.find('./complete/url')) is not None and u.text), ''))" || true
             )
-            if [ -n "${CMDLINE_URL}" ]; then
-              DOWNLOAD_URL="https://dl.google.com/android/repository/${CMDLINE_URL}"
+            if [ -n "${CMDLINE_ZIP}" ]; then
+              DOWNLOAD_URL="https://dl.google.com/android/repository/${CMDLINE_ZIP}"
             else
-              DOWNLOAD_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+              DOWNLOAD_URL="https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip"
             fi
             echo "Downloading ${DOWNLOAD_URL}"
             curl -fL --retry 3 --retry-delay 5 "${DOWNLOAD_URL}" -o "${TMP_ZIP}"
@@ -99,13 +113,15 @@ jobs:
             mv "${TMP_EXTRACT}/cmdline-tools" "${SDK_ROOT}/cmdline-tools/latest"
             rm -rf "${TMP_ZIP}" "${TMP_EXTRACT}"
             SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "${SDKMANAGER}" ]; then
+              chmod +x "${SDKMANAGER}"
+            fi
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --version
           fi
 
-          chmod +x "${SDKMANAGER}"
-          echo "Using sdkmanager: ${SDKMANAGER}"
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --version
-
           # 3. Export ANDROID_HOME, ANDROID_SDK_ROOT, and SDK binaries for all subsequent steps
+          export ANDROID_HOME="${SDK_ROOT}"
+          export ANDROID_SDK_ROOT="${SDK_ROOT}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
@@ -113,23 +129,50 @@ jobs:
 
           # 4. Accept Android SDK licenses safely (avoid SIGPIPE exit 141 from `yes` under pipefail)
           set +o pipefail
-          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null
+          yes 2>/dev/null | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses
+          LIC_STATUS=$?
           set -o pipefail
 
-          if [ ! -f "${SDK_ROOT}/licenses/android-sdk-license" ]; then
-            echo "::error::Android SDK licenses were not accepted under ${SDK_ROOT}/licenses."
+          if [ "${LIC_STATUS}" -ne 0 ] || [ ! -f "${SDK_ROOT}/licenses/android-sdk-license" ]; then
+            echo "::error::Android SDK license acceptance failed (exit=${LIC_STATUS}) under ${SDK_ROOT}/licenses."
             exit 1
           fi
 
-          # 5. Install exact SDK components required by GKC PARIWAR (compileSdk 36.1, targetSdk 36)
-          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install \
-            "platform-tools" \
-            "platforms;android-36.1" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+          # 5. Install any missing SDK components required by GKC PARIWAR (compileSdk 36.1, targetSdk 36)
+          MISSING_PACKAGES=()
+          [ -x "${SDK_ROOT}/platform-tools/adb" ] || MISSING_PACKAGES+=("platform-tools")
+          [ -d "${SDK_ROOT}/platforms/android-36.1" ] || MISSING_PACKAGES+=("platforms;android-36.1")
+          [ -d "${SDK_ROOT}/platforms/android-36" ] || MISSING_PACKAGES+=("platforms;android-36")
+          [ -d "${SDK_ROOT}/build-tools/36.0.0" ] || MISSING_PACKAGES+=("build-tools;36.0.0")
+
+          if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+            echo "Installing missing Android SDK components: ${MISSING_PACKAGES[*]}"
+            set +o pipefail
+            yes 2>/dev/null | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install "${MISSING_PACKAGES[@]}"
+            INSTALL_STATUS=$?
+            set -o pipefail
+            if [ "${INSTALL_STATUS}" -ne 0 ]; then
+              echo "::error::sdkmanager --install failed (exit=${INSTALL_STATUS}) for: ${MISSING_PACKAGES[*]}"
+              exit 1
+            fi
+          else
+            echo "All required Android SDK components are already present in ${SDK_ROOT}."
+          fi
+
+          for required_dir in \
+            "${SDK_ROOT}/platform-tools" \
+            "${SDK_ROOT}/platforms/android-36.1" \
+            "${SDK_ROOT}/platforms/android-36" \
+            "${SDK_ROOT}/build-tools/36.0.0"
+          do
+            if [ ! -d "${required_dir}" ]; then
+              echo "::error::Required Android SDK component missing after setup: ${required_dir}"
+              exit 1
+            fi
+          done
 
       - name: Set up Gradle with dependency caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
@@ -245,7 +288,7 @@ jobs:
           sha256sum "${DEBUG_APK}"
 
       - name: Upload GKC-PARIWAR-Debug-APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GKC-PARIWAR-Debug-APK
           path: ${{ steps.verify_debug.outputs.apk_path }}
@@ -316,7 +359,7 @@ jobs:
 
       - name: Upload GKC-PARIWAR-Release-APK artifact
         if: steps.check_release.outputs.configured == 'true' && steps.verify_release.outputs.built == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GKC-PARIWAR-Release-APK
           path: ${{ steps.verify_release.outputs.apk_path }}
@@ -341,7 +384,7 @@ jobs:
       contents: write
     steps:
       - name: Download signed Release APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: GKC-PARIWAR-Release-APK
           path: release-apk
