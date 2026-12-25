@@ -1,0 +1,240 @@
+name: GKC PARIWAR Android APK Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      create_github_release:
+        description: "Create a DRAFT GitHub Release with the signed Release APK (requires signing secrets)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Debug & Signed Release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      debug_apk_built: ${{ steps.verify_debug.outputs.built }}
+      release_apk_built: ${{ steps.verify_release.outputs.built }}
+      version_name: ${{ steps.meta.outputs.version_name }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle with dependency caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Read app metadata
+        id: meta
+        run: |
+          APP_ID=$(grep -E 'applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "app_id=${APP_ID}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME:-1.0}" >> "$GITHUB_OUTPUT"
+          echo "Detected applicationId: ${APP_ID}"
+          echo "Detected versionName: ${VERSION_NAME:-1.0}"
+
+      - name: Prepare Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -f "app/google-services.json" ]; then
+            echo "Found app/google-services.json in repository."
+          elif [ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]; then
+            echo "Restoring app/google-services.json from GitHub Secret."
+            printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > app/google-services.json
+          else
+            echo "::warning::app/google-services.json is missing and GOOGLE_SERVICES_JSON_BASE64 secret is not set. Firebase & Google Sign-In will not work until configured."
+          fi
+
+          if [ -f "app/google-services.json" ]; then
+            if grep -q "${{ steps.meta.outputs.app_id }}" app/google-services.json; then
+              echo "Verified package name match in app/google-services.json."
+            else
+              echo "::warning::Package name ${{ steps.meta.outputs.app_id }} was not found in app/google-services.json. Check Firebase Android app registration."
+            fi
+          fi
+
+      - name: Restore debug signing keystore
+        run: |
+          if [ -f "debug.keystore" ]; then
+            echo "debug.keystore already present."
+          elif [ -f "debug.keystore.base64" ]; then
+            echo "Restoring debug.keystore from debug.keystore.base64 (preserves Firebase debug SHA-1)."
+            tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+            chmod 600 debug.keystore
+          else
+            echo "debug.keystore.base64 not found; generating a fresh debug keystore for CI."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::Generated a new CI debug keystore. Its SHA-1 differs from the local debug keystore registered in Firebase."
+          fi
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Locate and verify Debug APK
+        id: verify_debug
+        run: |
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' | head -n1)
+          if [ -z "${DEBUG_APK}" ] || [ ! -s "${DEBUG_APK}" ]; then
+            echo "::error::Debug APK was not generated or is empty."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "${DEBUG_APK}")
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${DEBUG_APK}" >> "$GITHUB_OUTPUT"
+          echo "Debug APK verified: ${DEBUG_APK} (${SIZE_BYTES} bytes)"
+          sha256sum "${DEBUG_APK}"
+
+      - name: Upload GKC-PARIWAR-Debug-APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GKC-PARIWAR-Debug-APK
+          path: ${{ steps.verify_debug.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check release signing secrets
+        id: check_release
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          MISSING=""
+          [ -z "${ANDROID_KEYSTORE_BASE64}" ] && MISSING="${MISSING} ANDROID_KEYSTORE_BASE64"
+          [ -z "${KEYSTORE_PASSWORD}" ] && MISSING="${MISSING} KEYSTORE_PASSWORD"
+          [ -z "${KEY_ALIAS}" ] && MISSING="${MISSING} KEY_ALIAS"
+          [ -z "${KEY_PASSWORD}" ] && MISSING="${MISSING} KEY_PASSWORD"
+
+          if [ -n "${MISSING}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping signed Release APK build. Missing GitHub Secrets:${MISSING}"
+            echo "To enable signed Release APKs, add ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS (use 'upload' to match app/build.gradle.kts), and KEY_PASSWORD under Repository Settings -> Secrets and variables -> Actions."
+            exit 0
+          fi
+
+          if [ "${KEY_ALIAS}" != "upload" ]; then
+            echo "::warning::app/build.gradle.kts configures keyAlias = \"upload\". The provided KEY_ALIAS secret does not match 'upload'; release signing may fail unless the keystore uses alias 'upload'."
+          fi
+
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          echo "All release signing secrets are present."
+
+      - name: Decode release keystore and build signed Release APK
+        if: steps.check_release.outputs.configured == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          RELEASE_KEYSTORE="${RUNNER_TEMP}/release.jks"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > "${RELEASE_KEYSTORE}"
+          chmod 600 "${RELEASE_KEYSTORE}"
+          export KEYSTORE_PATH="${RELEASE_KEYSTORE}"
+          ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Locate and verify signed Release APK
+        id: verify_release
+        if: steps.check_release.outputs.configured == 'true'
+        run: |
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' ! -name '*unsigned*' | head -n1)
+          if [ -z "${RELEASE_APK}" ] || [ ! -s "${RELEASE_APK}" ]; then
+            echo "::error::Signed Release APK was not generated or is empty."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "${RELEASE_APK}")
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${RELEASE_APK}" >> "$GITHUB_OUTPUT"
+          echo "Release APK verified: ${RELEASE_APK} (${SIZE_BYTES} bytes)"
+          sha256sum "${RELEASE_APK}"
+
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "${APKSIGNER}" ]; then
+            "${APKSIGNER}" verify --print-certs "${RELEASE_APK}" | grep -E 'Signer #1 certificate (SHA-1|SHA-256)' || true
+          fi
+
+      - name: Upload GKC-PARIWAR-Release-APK artifact
+        if: steps.check_release.outputs.configured == 'true' && steps.verify_release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GKC-PARIWAR-Release-APK
+          path: ${{ steps.verify_release.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Clean up temporary keystore files
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/release.jks"
+          rm -f debug.keystore
+
+  publish-draft-release:
+    name: Create Draft GitHub Release (Manual Approval Only)
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.create_github_release == true &&
+      needs.build.outputs.release_apk_built == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed Release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: GKC-PARIWAR-Release-APK
+          path: release-apk
+
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version_name }}-run-${{ github.run_number }}
+          name: GKC PARIWAR v${{ needs.build.outputs.version_name }} (Draft)
+          draft: true
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            GKC PARIWAR – GYAN KUNJ CLASSES
+            Developed by MR BHAVESH
+
+            This draft release was created manually via workflow_dispatch and requires explicit approval before publishing.
+          files: release-apk/*.apk
