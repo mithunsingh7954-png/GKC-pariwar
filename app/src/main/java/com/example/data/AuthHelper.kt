@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -36,7 +37,6 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -161,6 +161,20 @@ fun verifyPhoneOtpCode(
     }
 }
 
+@SuppressLint("DiscouragedApi")
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }
+        .getOrNull()
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -176,9 +190,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveDefaultWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -333,16 +345,10 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an active Android screen.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
-        Log.e("Auth", "Google Sign-In aborted: missing default_web_client_id resource", e)
+    val clientId = resolveDefaultWebClientId(context)
+    if (clientId.isNullOrBlank()) {
+        Log.e("Auth", "Google Sign-In aborted: missing or blank default_web_client_id resource")
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found in google-services.json.")
-        return
-    }
-    if (clientId.isBlank()) {
-        Log.e("Auth", "Google Sign-In aborted: blank default_web_client_id")
-        onAuthError("Google Sign-In Web Client ID is empty. Check OAuth client configuration in google-services.json.")
         return
     }
     Log.i(

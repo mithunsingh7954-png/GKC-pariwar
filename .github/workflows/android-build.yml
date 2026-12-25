@@ -248,12 +248,18 @@ jobs:
           fi
 
       - name: Restore debug signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -f "debug.keystore" ]; then
             echo "debug.keystore already present."
           elif [ -f "debug.keystore.base64" ]; then
             echo "Restoring debug.keystore from debug.keystore.base64 (preserves Firebase debug SHA-1)."
             tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+            chmod 600 debug.keystore
+          elif [ -n "${DEBUG_KEYSTORE_BASE64}" ]; then
+            echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret (preserves Firebase debug SHA-1)."
+            printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > debug.keystore
             chmod 600 debug.keystore
           else
             echo "debug.keystore.base64 not found; generating a fresh debug keystore for CI."
