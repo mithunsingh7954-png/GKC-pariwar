@@ -1,0 +1,6 @@
+{
+  "name": "GKC Pariwar",
+  "description": "GKC PARIWAR – Complete coaching management application for Gyan Kunj Classes with teacher, student, and admin portals, study materials, and GKC AI Assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

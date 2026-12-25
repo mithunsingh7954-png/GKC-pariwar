@@ -1,0 +1,112 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidFileSize(maxBytes) {
+      return request.resource != null && request.resource.size <= maxBytes;
+    }
+
+    function isSafeMaterialMime() {
+      return request.resource.contentType.matches('application/pdf') ||
+        request.resource.contentType.matches('image/.*') ||
+        request.resource.contentType.matches('video/.*') ||
+        request.resource.contentType.matches('text/plain') ||
+        request.resource.contentType.matches('application/msword') ||
+        request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\..*');
+    }
+
+    function isSafeDocumentOrImageMime() {
+      return request.resource.contentType.matches('application/pdf') ||
+        request.resource.contentType.matches('image/.*') ||
+        request.resource.contentType.matches('text/plain') ||
+        request.resource.contentType.matches('application/msword') ||
+        request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\..*');
+    }
+
+    // 1. Study materials uploaded by authorized teachers/admin (max 25 MB)
+    match /study_materials/{uploaderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == uploaderId &&
+        isValidFileSize(25 * 1024 * 1024) &&
+        isSafeMaterialMime();
+      allow delete: if isSignedIn() && request.auth.uid == uploaderId;
+    }
+
+    // 2. Homework attachments uploaded by teachers/admin (max 15 MB)
+    match /homework/{uploaderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == uploaderId &&
+        isValidFileSize(15 * 1024 * 1024) &&
+        isSafeDocumentOrImageMime();
+      allow delete: if isSignedIn() && request.auth.uid == uploaderId;
+    }
+
+    // 3. Assignment attachments uploaded by teachers/admin (max 15 MB)
+    match /assignments/{uploaderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == uploaderId &&
+        isValidFileSize(15 * 1024 * 1024) &&
+        isSafeDocumentOrImageMime();
+      allow delete: if isSignedIn() && request.auth.uid == uploaderId;
+    }
+
+    // 4. Student homework & assignment submissions (max 15 MB, student owns folder)
+    match /student_submissions/{studentId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == studentId &&
+        isValidFileSize(15 * 1024 * 1024) &&
+        isSafeDocumentOrImageMime();
+      allow delete: if isSignedIn() && request.auth.uid == studentId;
+    }
+
+    // 5. Teacher profile photos (max 5 MB, images only)
+    match /teacher_profiles/{teacherId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == teacherId &&
+        isValidFileSize(5 * 1024 * 1024) &&
+        request.resource.contentType.matches('image/.*');
+      allow delete: if isSignedIn() && request.auth.uid == teacherId;
+    }
+
+    // Backward-compatible legacy paths
+    match /teachers/{teacherId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == teacherId &&
+        isValidFileSize(5 * 1024 * 1024) &&
+        request.resource.contentType.matches('image/.*');
+      allow delete: if isSignedIn() && request.auth.uid == teacherId;
+    }
+
+    match /submissions/{studentId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == studentId &&
+        isValidFileSize(15 * 1024 * 1024) &&
+        isSafeDocumentOrImageMime();
+      allow delete: if isSignedIn() && request.auth.uid == studentId;
+    }
+    // 6. Institute logo / app assets (max 5 MB, images only)
+    match /app_assets/{uploaderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() &&
+        request.auth.uid == uploaderId &&
+        isValidFileSize(5 * 1024 * 1024) &&
+        request.resource.contentType.matches('image/.*');
+      allow delete: if isSignedIn() && request.auth.uid == uploaderId;
+    }
+  }
+}

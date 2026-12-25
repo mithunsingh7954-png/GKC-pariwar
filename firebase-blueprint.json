@@ -1,0 +1,483 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user profile and role assignment (student, teacher, admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "className": { "type": "string" },
+        "board": { "type": "string", "enum": ["CBSE", "BSEB", "ALL"] },
+        "section": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "photoUrl": { "type": "string" },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "fullName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "TeacherWhitelist": {
+      "title": "TeacherWhitelist",
+      "description": "Admin-controlled whitelist of at most 5 authorized teacher slots (slot_1..slot_5).",
+      "type": "object",
+      "properties": {
+        "slotId": { "type": "string", "enum": ["slot_1", "slot_2", "slot_3", "slot_4", "slot_5"] },
+        "teacherEmail": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "teacherPhone": { "type": "string" },
+        "fullName": { "type": "string" },
+        "subject": { "type": "string" },
+        "qualification": { "type": "string" },
+        "designation": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING_CONFIRMATION", "RESERVED_NOT_CONFIGURED"] },
+        "claimedByUid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotId", "teacherEmail", "teacherPhone", "fullName", "subject", "status", "active", "createdAt", "updatedAt"]
+    },
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Teacher directory profile visible to coaching members.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "slotId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "qualification": { "type": "string" },
+        "subject": { "type": "string" },
+        "designation": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "bio": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "slotId", "fullName", "qualification", "subject", "designation", "mobileNumber", "active", "createdAt", "updatedAt"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Student academic profile and progress summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string", "enum": ["CBSE", "BSEB"] },
+        "section": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "parentContact": { "type": "string" },
+        "attendancePercent": { "type": "integer" },
+        "averageScore": { "type": "integer" },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "className", "board", "section", "createdAt", "updatedAt"]
+    },
+    "CoachingClass": {
+      "title": "CoachingClass",
+      "description": "Class level from Class 1 to Class 12 across CBSE and BSEB boards.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "board": { "type": "string", "enum": ["CBSE", "BSEB", "BOTH"] },
+        "section": { "type": "string" },
+        "schedule": { "type": "string" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "board", "section", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Subject assigned to a class and teacher.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "className", "board", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Class-wise and subject-wise PDF notes, documents, images, videos, and written study resources.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "chapter": { "type": "string" },
+        "materialType": { "type": "string", "enum": ["PDF", "IMAGE", "DOC", "VIDEO", "NOTE"] },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "subject": { "type": "string" },
+        "fileUrl": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileSizeLabel": { "type": "string" },
+        "contentPreview": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "materialType", "className", "board", "subject", "teacherId", "teacherName", "published", "createdAt", "updatedAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Daily homework created by teachers with instructions, due dates, and PDF/image attachments.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "subject": { "type": "string" },
+        "dueDateLabel": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "className", "board", "subject", "dueDateLabel", "teacherId", "teacherName", "published", "createdAt", "updatedAt"]
+    },
+    "HomeworkSubmission": {
+      "title": "HomeworkSubmission",
+      "description": "Student homework submission and teacher review/feedback.",
+      "type": "object",
+      "properties": {
+        "homeworkId": { "type": "string" },
+        "homeworkTitle": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "answerText": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REVIEWED"] },
+        "teacherFeedback": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["homeworkId", "homeworkTitle", "studentId", "studentName", "className", "answerText", "status", "createdAt", "updatedAt"]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Graded assignments published by teachers with deadlines and max marks.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "subject": { "type": "string" },
+        "dueDateLabel": { "type": "string" },
+        "maxMarks": { "type": "integer" },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "className", "board", "subject", "dueDateLabel", "maxMarks", "teacherId", "teacherName", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Student homework submission and teacher evaluation.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string" },
+        "assignmentTitle": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "className": { "type": "string" },
+        "answerText": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "GRADED"] },
+        "marksObtained": { "type": "integer" },
+        "teacherFeedback": { "type": "string" },
+        "gradedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "assignmentTitle", "studentId", "studentName", "className", "answerText", "status", "createdAt", "updatedAt"]
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Online MCQ examination created by teachers.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "questions": { "type": "array" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "published": { "type": "boolean" },
+        "closed": { "type": "boolean" },
+        "resultsPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "className", "board", "durationMinutes", "totalMarks", "questions", "teacherId", "teacherName", "published", "createdAt", "updatedAt"]
+    },
+    "ExamSubmission": {
+      "title": "ExamSubmission",
+      "description": "Student answer submission record for an online test.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "selectedAnswers": { "type": "object" },
+        "score": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "percentage": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "examTitle", "subject", "className", "studentId", "studentName", "score", "totalMarks", "percentage", "createdAt", "updatedAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Student examination score and teacher remarks.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "score": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "percentage": { "type": "integer" },
+        "remarks": { "type": "string" },
+        "evaluatedBy": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "examTitle", "subject", "className", "studentId", "studentName", "score", "totalMarks", "percentage", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Institute announcements, holiday notices, and examination updates.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["CLASS_NOTICE", "HOLIDAY", "EXAM_NOTICE", "UPDATE", "NOTICE"] },
+        "targetClass": { "type": "string" },
+        "targetBoard": { "type": "string" },
+        "priority": { "type": "string", "enum": ["NORMAL", "URGENT"] },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "targetClass", "priority", "authorId", "authorName", "authorRole", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "ChatMessageRecord": {
+      "title": "ChatMessageRecord",
+      "description": "Legacy GKC AI Assistant conversation turn.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string" },
+        "attachmentLabel": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sessionId", "sender", "text", "language", "createdAt", "updatedAt"]
+    },
+    "AiConversation": {
+      "title": "AiConversation",
+      "description": "GKC AI TEACHER conversation session owned exclusively by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "userId", "title", "language", "messageCount", "createdAt", "updatedAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "Individual educational message inside GKC AI TEACHER, strictly user-scoped.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "userId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string" },
+        "attachmentLabel": { "type": "string" },
+        "attachmentType": { "type": "string", "enum": ["NONE", "IMAGE", "PDF", "DOCUMENT", "AUDIO"] },
+        "attachmentSizeKb": { "type": "integer" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "modelUsed": { "type": "string" },
+        "status": { "type": "string", "enum": ["COMPLETED", "ERROR", "PENDING"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "userId", "sender", "text", "language", "status", "createdAt", "updatedAt"]
+    },
+    "AiUsage": {
+      "title": "AiUsage",
+      "description": "Daily per-user GKC AI TEACHER request counters for rate limiting and aggregate reporting.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "className": { "type": "string" },
+        "board": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "requestCount": { "type": "integer" },
+        "attachmentCount": { "type": "integer" },
+        "lastModelUsed": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "className", "board", "dateKey", "requestCount", "attachmentCount", "createdAt", "updatedAt"]
+    },
+    "AiConfig": {
+      "title": "AiConfig",
+      "description": "Admin and teacher governance configuration for GKC AI TEACHER (models, limits, enabled classes).",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "disabledClasses": { "type": "array" },
+        "activeModel": { "type": "string" },
+        "fallbackModel": { "type": "string" },
+        "dailyLimitPerUser": { "type": "integer" },
+        "allowImageInput": { "type": "boolean" },
+        "allowPdfInput": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "disabledClasses", "activeModel", "fallbackModel", "dailyLimitPerUser", "allowImageInput", "allowPdfInput", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Institute configuration and app settings.",
+      "type": "object",
+      "properties": {
+        "instituteName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "address": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "weeklyTestSchedule": { "type": "string" },
+        "defaultLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instituteName", "tagline", "address", "contactPhone", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Administrator allowlist (verified Google emails & UIDs) and system governance settings.",
+      "type": "object",
+      "properties": {
+        "adminEmails": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "maxTeacherSlots": { "type": "integer" },
+        "instituteName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminEmails", "adminUids", "maxTeacherSlots", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts and roles" },
+    "/teacher_whitelist/{slotId}": { "schema": { "$ref": "#/entities/TeacherWhitelist" }, "description": "Five admin-managed teacher whitelist slots" },
+    "/teachers/{teacherId}": { "schema": { "$ref": "#/entities/TeacherProfile" }, "description": "Authorized teacher directory profiles" },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/StudentProfile" }, "description": "Student academic profiles" },
+    "/classes/{classId}": { "schema": { "$ref": "#/entities/CoachingClass" }, "description": "Coaching classes" },
+    "/subjects/{subjectId}": { "schema": { "$ref": "#/entities/Subject" }, "description": "Coaching subjects" },
+    "/study_materials/{materialId}": { "schema": { "$ref": "#/entities/StudyMaterial" }, "description": "Study materials and notes" },
+    "/homework/{homeworkId}": { "schema": { "$ref": "#/entities/Homework" }, "description": "Teacher-assigned homework" },
+    "/homework_submissions/{submissionId}": { "schema": { "$ref": "#/entities/HomeworkSubmission" }, "description": "Student homework submissions and teacher review" },
+    "/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/Assignment" }, "description": "Graded assignments" },
+    "/submissions/{submissionId}": { "schema": { "$ref": "#/entities/Submission" }, "description": "Student assignment submissions" },
+    "/examinations/{examId}": { "schema": { "$ref": "#/entities/Examination" }, "description": "Online examinations" },
+    "/exam_submissions/{submissionId}": { "schema": { "$ref": "#/entities/ExamSubmission" }, "description": "Student online test answer submissions" },
+    "/results/{resultId}": { "schema": { "$ref": "#/entities/ExamResult" }, "description": "Examination results" },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Institute announcements" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "User notifications" },
+    "/chat_history/{chatId}": { "schema": { "$ref": "#/entities/ChatMessageRecord" }, "description": "Legacy AI chat history" },
+    "/ai_conversations/{conversationId}": { "schema": { "$ref": "#/entities/AiConversation" }, "description": "GKC AI TEACHER conversations" },
+    "/ai_messages/{messageId}": { "schema": { "$ref": "#/entities/AiMessage" }, "description": "GKC AI TEACHER messages" },
+    "/ai_usage/{usageId}": { "schema": { "$ref": "#/entities/AiUsage" }, "description": "Daily per-user AI usage logs" },
+    "/ai_config/{configId}": { "schema": { "$ref": "#/entities/AiConfig" }, "description": "Admin and teacher AI settings" },
+    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSetting" }, "description": "Global institute settings" },
+    "/admin_settings/{settingId}": { "schema": { "$ref": "#/entities/AdminSettings" }, "description": "Administrator allowlist and platform controls" }
+  }
+}
