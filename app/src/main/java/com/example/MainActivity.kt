@@ -85,6 +85,7 @@ import com.example.data.UserRole
 import com.example.data.attemptAutoSignIn
 import com.example.data.configureAppCheck
 import com.example.data.performSignOut
+import com.example.data.safeFirebaseAuth
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.AccountDisabledScreen
@@ -123,9 +124,7 @@ import com.example.ui.theme.GkcPariwarTheme
 import com.example.viewmodel.AiAssistantViewModel
 import com.example.viewmodel.GkcViewModel
 import com.example.viewmodel.UiState
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -215,28 +214,44 @@ fun AppContent(
     val language by prefs.languageFlow.collectAsStateWithLifecycle(initialValue = "en")
     val strings = remember(language) { stringsFor(language) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseAuth = remember(context) { safeFirebaseAuth(context) }
+
+    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
     var isSplashDone by remember { mutableStateOf(false) }
     var selectedPortal by rememberSaveable { mutableStateOf("student") }
-    var authScreenError by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    var authScreenError by remember {
+        mutableStateOf(
+            if (firebaseAuth == null) {
+                "Firebase configuration (google-services.json) is missing in this APK build. Add app/google-services.json or set the GOOGLE_SERVICES_JSON_BASE64 secret before building to enable Google Sign-In and Firebase services."
+            } else {
+                null
+            }
+        )
     }
 
-    LaunchedEffect(Unit) {
-        val credentialManager = CredentialManager.create(context)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            onUnauthenticated = {},
-            scope = scope
-        )
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose {}
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        }
+    }
+
+    LaunchedEffect(firebaseAuth) {
+        if (firebaseAuth != null) {
+            val credentialManager = CredentialManager.create(context)
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { currentUser = firebaseAuth.currentUser },
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
         delay(850L)
         isSplashDone = true
     }
@@ -261,7 +276,7 @@ fun AppContent(
             },
             onAuthSuccess = {
                 authScreenError = null
-                currentUser = Firebase.auth.currentUser
+                currentUser = safeFirebaseAuth(context)?.currentUser
             }
         )
     } else {

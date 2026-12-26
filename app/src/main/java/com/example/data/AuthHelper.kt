@@ -95,9 +95,14 @@ fun startPhoneOtpVerification(
         return
     }
 
+    val auth = safeFirebaseAuth(context) ?: run {
+        onVerificationFailed("Firebase is not configured in this build (missing google-services.json).")
+        return
+    }
+
     val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
         override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-            Firebase.auth.signInWithCredential(credential)
+            auth.signInWithCredential(credential)
                 .addOnSuccessListener { onInstantVerified() }
                 .addOnFailureListener { err ->
                     onVerificationFailed(err.localizedMessage ?: "OTP sign-in failed.")
@@ -124,7 +129,7 @@ fun startPhoneOtpVerification(
         }
     }
 
-    val builder = PhoneAuthOptions.newBuilder(Firebase.auth)
+    val builder = PhoneAuthOptions.newBuilder(auth)
         .setPhoneNumber(e164Phone)
         .setTimeout(60L, TimeUnit.SECONDS)
         .setActivity(activity)
@@ -182,7 +187,11 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = safeFirebaseAuth(context) ?: run {
+        onUnauthenticated()
+        return
+    }
+    if (auth.currentUser != null) {
         onAuthSuccess()
         return
     }
@@ -208,7 +217,7 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -345,6 +354,11 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an active Android screen.")
         return
     }
+    val auth = safeFirebaseAuth(context) ?: run {
+        Log.e("Auth", "Google Sign-In aborted: FirebaseApp is not initialized (missing google-services.json)")
+        onAuthError("Firebase configuration (google-services.json) is missing in this build. Configure GOOGLE_SERVICES_JSON_BASE64 or include app/google-services.json.")
+        return
+    }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId.isNullOrBlank()) {
         Log.e("Auth", "Google Sign-In aborted: missing or blank default_web_client_id resource")
@@ -367,7 +381,7 @@ fun onGoogleSignInClicked(
                 val googleIdCred = GoogleIdTokenCredential.createFrom(cred.data)
                 val token = googleIdCred.idToken
                 Log.i("Auth", "Google ID token received; exchanging with Firebase Auth")
-                val authResult = Firebase.auth
+                val authResult = auth
                     .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
                     .await()
                 val signedInUser = authResult.user
@@ -414,7 +428,7 @@ fun performSignOut(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
         }

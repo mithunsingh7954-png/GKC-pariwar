@@ -189,7 +189,7 @@ class GkcMessagingService : FirebaseMessagingService() {
         val prefs = PreferencesManager(applicationContext)
         serviceScope.launch {
             runCatching { prefs.saveFcmToken(token) }
-            val uid = Firebase.auth.currentUser?.uid ?: return@launch
+            val uid = safeFirebaseAuth(applicationContext)?.currentUser?.uid ?: return@launch
             runCatching {
                 val dbId = getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
